@@ -1,1 +1,360 @@
-<!DOCTYPE html>\n<html lang='en'>\n<head>\n    <meta charset='UTF-8'>\n    <meta name='viewport' content='width=device-width, initial-scale=1.0'>\n    <title>SNG Runner Gold Edition</title>\n    <style>\n        body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f0f0f0; }\n        canvas { display: block; margin: auto; background: #ffffff; border: 1px solid #cccccc; }\n    </style>\n</head>\n<body>\n    <canvas id='gameCanvas' width='800' height='600'></canvas>\n    <script>\n        // Basic game variables\n        var canvas = document.getElementById('gameCanvas');\n        var ctx = canvas.getContext('2d');\n        var player = { x: 50, y: 550, width: 50, height: 50, speed: 5 };\n        var obstacles = [];\n        var gameInterval;\n        var score = 0;\n        \n        // Generate obstacles\n        function generateObstacle() {\n            var obsX = Math.random() * (canvas.width - 50);\n            obstacles.push({ x: obsX, y: 0, width: 50, height: 50 });\n        }\n        \n        // Game loop\n        function gameLoop() {\n            ctx.clearRect(0, 0, canvas.width, canvas.height);\n            ctx.fillStyle = 'blue';\n            ctx.fillRect(player.x, player.y, player.width, player.height); // Draw player\n            \n            // Draw and move obstacles\n            for (var i = 0; i < obstacles.length; i++) {\n                var obstacle = obstacles[i];\n                obstacle.y += 2;\n                ctx.fillStyle = 'red';\n                ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);\n                \n                // Check for collision\n                if (obstacle.y + obstacle.height > player.y && obstacle.x < player.x + player.width && obstacle.x + obstacle.width > player.x) {\n                    clearInterval(gameInterval);\n                    alert('Game Over! Score: ' + score);\n                    document.location.reload();\n                }\n                \n                // Remove off-screen obstacles\n                if (obstacle.y > canvas.height) {\n                    obstacles.splice(i, 1);\n                    score++;\n                    i--;\n                }\n            }\n        }\n        \n        // Control player\n        document.addEventListener('keydown', function(event) {\n            if (event.key === 'ArrowLeft' && player.x > 0) {\n                player.x -= player.speed;\n            } else if (event.key === 'ArrowRight' && player.x < canvas.width - player.width) {\n                player.x += player.speed;\n            }\n        });\n        \n        // Start the game\n        gameInterval = setInterval(function() {\n            if (Math.random() < 0.1) { generateObstacle(); }\n            gameLoop();\n        }, 1000 / 30); // 30 FPS\n    <\/script>\n</body>\n</html>\n
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SNG Runner Gold Edition</title>
+    <style>
+        body { 
+            margin: 0; 
+            background: #111; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+            font-family: 'Courier New', Courier, monospace; 
+            overflow: hidden; 
+            touch-action: none; /* Запрет зума и скролла на телефоне */
+        }
+        /* Ход с адаптацией: канвас сам подстраивается под экран, сохраняя пропорции. Идеально при повороте телефона! */
+        canvas { 
+            background: #222; 
+            width: 100vw; 
+            height: 100vh; 
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain; /* Сохраняет пропорции 800x400 на любом экране */
+            aspect-ratio: 2 / 1;
+            image-rendering: pixelated; 
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// Внутреннее разрешение игры оставляем фиксированным, CSS сам его растянет
+canvas.width = 800;
+canvas.height = 400;
+
+// === СОСТОЯНИЕ ИГРЫ ===
+let score = 0;
+let highScore = parseInt(localStorage.getItem('sng_score')) || 0;
+let hasCup = localStorage.getItem('sng_cup') === 'true';
+let gameState = 'MENU'; // MENU, PLAYING, WIN, GAMEOVER
+let gameMode = 'CUP'; // 'CUP' или 'ENDLESS'
+let baseSpeed = 7.5; // Увеличенная начальная скорость (1.25x от старых 6)
+let gameSpeed = baseSpeed; 
+let frame = 0;
+
+// === ИГРОК (ЯРКИЙ) ===
+const player = {
+    x: 80, y: 340 - 50, w: 40, h: 50, dy: 0, gravity: 0.8, jump: -15, grounded: false,
+    draw() {
+        ctx.fillStyle = '#00ffff'; // Сделан ярче и насыщеннее
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+        
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(this.x + 8, this.y + 8, 8, 8); // Левый глаз
+        ctx.fillRect(this.x + 24, this.y + 8, 8, 8); // Правый глаз
+        ctx.fillRect(this.x + 16, this.y + 24, 8, 16); // Тело
+        
+        ctx.strokeStyle = '#00ffcc';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(this.x, this.y, this.w, this.h);
+    }
+};
+
+let obstacles = [];
+let backgrounds = [];
+
+// === ФУНКЦИИ РИСОВАНИЯ ===
+function spawnHouse() {
+    backgrounds.push({ x: 800, w: 100 + Math.random()*150, h: 180 + Math.random()*120 });
+}
+
+function drawTrash(obs) {
+    ctx.fillStyle = '#d9d9d9'; // Ярче
+    ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+    ctx.fillStyle = '#808080'; 
+    for (let i=5; i<obs.w; i+=10) ctx.fillRect(obs.x+i, obs.y+5, 3, obs.h-10);
+    ctx.fillStyle = '#737373'; 
+    ctx.fillRect(obs.x - 2, obs.y - 5, obs.w + 4, 10);
+    ctx.fillStyle = '#d9d9d9'; 
+    ctx.fillRect(obs.x + obs.w/2 - 5, obs.y - 10, 10, 5);
+}
+
+function spawnObstacle() {
+    let r = Math.random();
+    let obs = { x: 800, passed: false };
+    
+    if (r < 0.2) { // Забор
+        obs.w = 30; obs.h = 40; obs.type = 'fence'; obs.y = 340 - obs.h;
+    } else if (r < 0.4) { // Большой забор
+        obs.w = 60; obs.h = 50; obs.type = 'fence'; obs.y = 340 - obs.h;
+    } else if (r < 0.6) { // Мусорка
+        obs.w = 40; obs.h = 60; obs.type = 'trash'; obs.y = 340 - obs.h;
+    } else if (r < 0.75) { // Голубь
+        obs.w = 30; obs.h = 20; obs.type = 'bird'; obs.y = 210 + Math.random()*40; 
+    } else if (r < 0.9) { // Лежачий полицейский (НОВОЕ)
+        obs.w = 50; obs.h = 15; obs.type = 'bump'; obs.y = 340 - obs.h;
+    } else { // Волейбольный мяч (НОВОЕ)
+        obs.w = 24; obs.h = 24; obs.type = 'ball'; obs.y = 340 - obs.h;
+    }
+    obstacles.push(obs);
+}
+
+function drawCup(x, y, w, h) {
+    ctx.fillStyle = "gold";
+    ctx.fillRect(x, y, w, h); 
+    ctx.fillRect(x-w*0.2, y-h*0.2, w*1.4, h*0.2); 
+    ctx.fillRect(x+w/2-w*0.1, y+h, w*0.2, h*0.3); 
+    ctx.fillRect(x, y+h*1.2, w, h*0.2); 
+    ctx.fillRect(x-w*0.3, y+h*0.1, w*0.3, h*0.6); 
+    ctx.fillRect(x+w, y+h*0.1, w*0.3, h*0.6);
+    ctx.fillStyle = "darkgoldenrod"; 
+    ctx.fillRect(x+w-2, y+10, 2, h-10);
+}
+
+function reset(mode) {
+    gameMode = mode;
+    score = 0;
+    gameSpeed = baseSpeed;
+    obstacles = [];
+    backgrounds = [];
+    player.y = 340 - player.h;
+    player.dy = 0;
+    frame = 0;
+}
+
+function drawText(text, x, y, size, color = "white", align = "center") {
+    ctx.font = `bold ${size} Courier New`;
+    ctx.textAlign = align;
+    ctx.strokeStyle = "black";
+    ctx.lineWidth = 4;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+}
+
+// === ОБНОВЛЕНИЕ ЛОГИКИ ===
+function update() {
+    if (gameState !== 'PLAYING') return;
+
+    frame++;
+    // Плавное ускорение каждый кадр (как в динозаврике)
+    gameSpeed += 0.0015; 
+
+    // Спавн с учетом возросшей скорости, чтобы не было пустых зон
+    let spawnRate = Math.max(40, 90 - Math.floor((gameSpeed - baseSpeed) * 5));
+    if (frame % 120 === 0) spawnHouse();
+    if (frame % spawnRate === 0) spawnObstacle();
+
+    // Гравитация
+    player.dy += player.gravity;
+    player.y += player.dy;
+    if (player.y > 340 - player.h) {
+        player.y = 340 - player.h;
+        player.dy = 0;
+        player.grounded = true;
+    }
+
+    backgrounds.forEach((b, i) => {
+        b.x -= gameSpeed * 0.4;
+        if (b.x + b.w < 0) backgrounds.splice(i, 1);
+    });
+
+    obstacles.forEach((o, i) => {
+        o.x -= gameSpeed;
+        
+        // Более точная коллизия (хитбокс чуть меньше спрайта, чтобы было честно)
+        let hitMargin = 5;
+        if (player.x + hitMargin < o.x + o.w && player.x + player.w - hitMargin > o.x && 
+            player.y + hitMargin < o.y + o.h && player.y + player.h - hitMargin > o.y) {
+            
+            gameState = 'GAMEOVER';
+            
+            if (score > highScore) {
+                highScore = Math.floor(score);
+                localStorage.setItem('sng_score', highScore);
+            }
+        }
+        if (o.x + o.w < 0) obstacles.splice(i, 1);
+    });
+
+    score += 0.5; // Считаем чуть медленнее, так как кадры идут быстро
+
+    // Концовка кубка (только в режиме CUP)
+    if (gameMode === 'CUP' && score >= 5000 && gameState === 'PLAYING') {
+        gameState = 'WIN';
+        hasCup = true;
+        localStorage.setItem('sng_cup', 'true');
+        if (score > highScore) {
+            highScore = 5000;
+            localStorage.setItem('sng_score', highScore);
+        }
+    }
+}
+
+// === ОТРИСОВКА ===
+function draw() {
+    // Динамический фон (Смена дня и ночи)
+    let timeOfDay = Math.sin(frame * 0.0005); 
+    let lightness = 20 + timeOfDay * 15; // от 5% (ночь) до 35% (день)
+    ctx.fillStyle = `hsl(210, 15%, ${lightness}%)`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Дома на фоне
+    backgrounds.forEach(b => {
+        ctx.fillStyle = '#333'; ctx.fillRect(b.x, 340 - b.h, b.w, b.h);
+        ctx.fillStyle = '#555'; 
+        for(let i=10; i<b.w-10; i+=25) {
+            for(let j=10; j<b.h-20; j+=40) ctx.fillRect(b.x+i, (340-b.h)+j, 12, 18);
+        }
+    });
+
+    // Земля (сделал чуть ярче)
+    ctx.fillStyle = '#444';
+    ctx.fillRect(0, 340, canvas.width, 60);
+    ctx.fillStyle = '#555';
+    ctx.fillRect(0, 340, canvas.width, 5); // Полоса асфальта
+
+    if (gameState === 'MENU') {
+        drawText("SNG RUNNER", 400, 100, "50px");
+        drawText(`РЕКОРД: ${highScore}`, 400, 140, "20px", "#00ffcc");
+        
+        // Кнопка: Играть Кубок
+        ctx.fillStyle = "#fff"; ctx.fillRect(250, 170, 300, 50);
+        drawText("ИГРАТЬ (КУБОК)", 400, 203, "22px", "black");
+        
+        // Кнопка: Бесконечный
+        ctx.fillStyle = "#fff"; ctx.fillRect(250, 240, 300, 50);
+        drawText("БЕСКОНЕЧНЫЙ РЕЖИМ", 400, 273, "22px", "black");
+
+        // Кнопка Выйти
+        ctx.fillStyle = "#ff4444"; ctx.fillRect(20, 340, 100, 40);
+        drawText("ВЫХОД", 70, 365, "18px", "white");
+
+        if (hasCup) drawCup(460, 40, 30, 30); 
+
+    } else if (gameState === 'PLAYING') {
+        player.draw();
+        
+        obstacles.forEach(o => {
+            if (o.type === 'bird') {
+                // Обновленный голубь (3 серых цвета)
+                ctx.fillStyle = "#4a4a4a"; // Основа (тёмно-серый)
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+                ctx.fillStyle = "#333333"; // Крыло (почти черный)
+                ctx.fillRect(o.x + 5, o.y + 5, 12, 8);
+                ctx.fillStyle = "#707070"; // Голова (светло-серый)
+                ctx.fillRect(o.x - 5, o.y, 10, 10);
+            } else if (o.type === 'trash') {
+                drawTrash(o); 
+            } else if (o.type === 'bump') {
+                // Лежачий полицейский (желто-черный)
+                ctx.fillStyle = "#222";
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+                ctx.fillStyle = "#ffcc00";
+                for(let i=0; i<o.w; i+=10) ctx.fillRect(o.x+i, o.y, 5, o.h);
+            } else if (o.type === 'ball') {
+                // Волейбольный мяч
+                ctx.fillStyle = "#fff";
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+                ctx.fillStyle = "#0055ff"; // Синяя полоса
+                ctx.fillRect(o.x, o.y+6, o.w, 6);
+                ctx.fillStyle = "#ffcc00"; // Желтая полоса
+                ctx.fillRect(o.x+8, o.y, 8, o.h);
+            } else {
+                // Забор 
+                ctx.fillStyle = "#a0522d"; ctx.fillRect(o.x, o.y, o.w, o.h); 
+                ctx.fillStyle = "#cd853f"; ctx.fillRect(o.x, o.y+10, o.w, 4); ctx.fillRect(o.x, o.y+25, o.w, 4);
+            }
+        });
+        
+        let modeText = gameMode === 'CUP' ? `ОЧКИ: ${Math.floor(score)}/5000` : `ОЧКИ: ${Math.floor(score)}`;
+        drawText(modeText, 650, 40, "20px");
+
+    } else if (gameState === 'WIN') {
+        ctx.fillStyle = "white"; ctx.fillRect(500, 240, 150, 100); 
+        ctx.fillStyle = "green"; ctx.fillRect(520, 270, 110, 70); 
+        drawText("ПОБЕДА!", 400, 150, "60px", "gold");
+        drawText("Ты добежал до остановки и уехал!", 400, 200, "22px");
+        drawText("Нажми, чтобы вернуться в меню", 400, 380, "18px");
+
+    } else if (gameState === 'GAMEOVER') {
+        player.draw(); 
+        drawText("GAME OVER", 400, 180, "50px", "#ff4444");
+        drawText(`Счет: ${Math.floor(score)}`, 400, 230, "25px", "white");
+        drawText("Нажми, чтобы в меню", 400, 280, "20px");
+    }
+}
+
+function loop() {
+    update(); draw(); requestAnimationFrame(loop);
+}
+
+// === УПРАВЛЕНИЕ ПОД ВСЕ УСТРОЙСТВА ===
+
+function handleInput(x, y) {
+    if (gameState === 'MENU') {
+        // Проверка нажатий на кнопки
+        if (x > 250 && x < 550 && y > 170 && y < 220) {
+            reset('CUP'); gameState = 'PLAYING';
+        } else if (x > 250 && x < 550 && y > 240 && y < 290) {
+            reset('ENDLESS'); gameState = 'PLAYING';
+        } else if (x > 20 && x < 120 && y > 340 && y < 380) {
+            // Попытка выхода из приложения/окна
+            if (navigator.app && navigator.app.exitApp) navigator.app.exitApp();
+            else window.close();
+        }
+    } else if (gameState === 'PLAYING') {
+        if (player.grounded) { player.dy = player.jump; player.grounded = false; }
+    } else {
+        gameState = 'MENU'; // Сброс из Win / Game Over
+    }
+}
+
+// Конвертация координат под масштаб канваса
+function getCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+    };
+}
+
+// Тач (Телефон)
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    let pos = getCoords(e.touches[0].clientX, e.touches[0].clientY);
+    handleInput(pos.x, pos.y);
+}, {passive: false});
+
+// Клик мыши (ПК)
+canvas.addEventListener('mousedown', (e) => {
+    let pos = getCoords(e.clientX, e.clientY);
+    handleInput(pos.x, pos.y);
+});
+
+// Клавиатура (ПК)
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'ArrowUp') {
+        if (gameState === 'PLAYING') {
+            if (player.grounded) { player.dy = player.jump; player.grounded = false; }
+        } else if (gameState === 'WIN' || gameState === 'GAMEOVER') {
+            gameState = 'MENU';
+        }
+    }
+});
+
+loop();
+</script>
+</body>
+</html>
